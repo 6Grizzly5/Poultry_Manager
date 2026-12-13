@@ -1,0 +1,16 @@
+# Secrets
+**/.env
+**/.env.*.local
+!**/.env.example
+
+# Dependencies / generated files
+**/node_modules/
+**/vendor/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/db.sqlite3
+**/storage/logs/*.log
+**/public/build/
+**/dist/
+.DS_Store
