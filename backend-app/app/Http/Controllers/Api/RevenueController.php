@@ -6,7 +6,8 @@ use Illuminate\Http\Request;
 class RevenueController extends FarmResourceController
 {
     protected string $model = Revenue::class;
-    protected array $search = ['category', 'description'], $filters = ['category', 'flock_id'];
+    protected array $encrypted = ['description'];   // chiffrée dans MySQL → pas de recherche SQL dessus (voir README)
+    protected array $search = ['category'], $filters = ['category', 'flock_id'];
     protected function rules(Request $r, int $farm, ?Model $m): array
     {
         return ['category' => 'required|string|max:80', 'description' => 'required|string|max:255', 'amount' => 'required|numeric|min:0.01',

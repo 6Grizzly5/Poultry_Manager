@@ -28,4 +28,20 @@ class ProductionService
             $record->delete();
         });
     }
+
+    /** Modifier la quantité d'un relevé ajuste l'effectif du lot de la différence, dans la même transaction. */
+    public function updateMortality(MortalityRecord $record, array $data): void
+    {
+        DB::transaction(function () use ($record, $data) {
+            $flock = Flock::whereKey($record->flock_id)->lockForUpdate()->firstOrFail();
+            if (isset($data['quantity'])) {
+                $delta = (int) $data['quantity'] - $record->quantity;
+                if ($delta > $flock->current_count) {
+                    throw ValidationException::withMessages(['quantity' => ["La mortalité dépasse l'effectif actuel ({$flock->current_count})."]]);
+                }
+                $flock->update(['current_count' => $flock->current_count - $delta]);
+            }
+            $record->update($data);
+        });
+    }
 }

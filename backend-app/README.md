@@ -12,10 +12,19 @@ copy .env.example .env      # déjà fait si .env existe ; puis: php artisan key
 php artisan migrate --seed  # tables + données de démonstration
 php artisan serve           # http://127.0.0.1:8000
 php artisan queue:work      # (2e terminal) traite les notifications et rapports différés
-php artisan test            # 10 tests, base SQLite en mémoire (aucune donnée MySQL touchée)
+php artisan test            # 26 tests (Django simulé), base SQLite en mémoire (aucune donnée MySQL touchée)
 ```
 
 Comptes de démo (mot de passe `ChangeMe123!`) : `admin@aviculture-ivato.test`, `manager@aviculture-ivato.test`, `agent@aviculture-ivato.test`, et `autre@ferme-tamatave.test` (autre exploitation, pour tester l'isolation).
+
+## Tester depuis un téléphone (même Wi-Fi que le PC)
+1. Adresse du PC : `ipconfig` → « Adresse IPv4 » (ex. `192.168.1.20`).
+2. Laravel doit écouter sur tout le réseau : `php artisan serve --host=0.0.0.0 --port=8000`.
+3. Front : `npm run dev` (déjà configuré pour le réseau). Vite affiche `Network: http://192.168.1.20:5173/`.
+4. Pare-feu Windows (PowerShell **en administrateur**, une seule fois) :
+   `New-NetFirewallRule -DisplayName "PoultryManager dev" -Direction Inbound -Protocol TCP -LocalPort 5173,8000 -Action Allow -Profile Private`
+5. Sur le téléphone, ouvrir `http://192.168.1.20:5173`. Le front appelle alors automatiquement `http://192.168.1.20:8000/api`.
+CORS autorise les réseaux privés uniquement quand `APP_ENV=local`. En production, ne JAMAIS exposer `--host=0.0.0.0` ni mettre `APP_ENV=local`.
 
 ## Conventions
 - Authentification : `Authorization: Bearer <token>` (Sanctum). Token obtenu par `POST /api/auth/login`.
@@ -30,7 +39,7 @@ Comptes de démo (mot de passe `ChangeMe123!`) : `admin@aviculture-ivato.test`, 
 | Auth | `POST /auth/register` · `POST /auth/login` · `POST /auth/logout` · `GET /auth/me` (anciens `/login` `/logout` conservés) |
 | Exploitations | `apiResource /farms` |
 | Unités / cycles / lots | `apiResource /production-units` · `/production-cycles` · `/flocks` |
-| Suivi | `/mortalities` · `/weights` (index, show, store, destroy) · `/productions` · `/activities` |
+| Suivi | `/mortalities` · `/weights` (CRUD complet ; modifier une mortalité réajuste l'effectif du lot) · `/productions` · `/activities` |
 | Stocks | `apiResource /products` · `GET /stocks[?low=1]` · `/stock-movements` (index, show, store) |
 | Finances | `apiResource /expenses` · `/revenues` · `GET /finance/summary?from&to` |
 | Pilotage | `GET /dashboard` · `GET /alerts[?open=1]` · `POST /alerts/{id}/resolve` · `GET /notifications` · `POST /notifications/read` |
@@ -46,5 +55,10 @@ Comptes de démo (mot de passe `ChangeMe123!`) : `admin@aviculture-ivato.test`, 
 ## Structure
 `app/Services` (Stock, Production, Finance, Dashboard, Crypto) · `app/Http/Controllers/Api` · `app/Http/Middleware` (ResolveFarm, EnsureRole) · `app/Events` + `app/Listeners` + `app/Notifications` + `app/Jobs` · `tests/Feature/ApiTest.php`.
 
-## Django (à venir)
-`App\Services\CryptoService` est prêt (URL, jeton et délai dans `.env`, jamais exposés à React). Les champs à chiffrer seront définis avec le contrat du microservice.
+## Django : cryptographie et ML (voir `crypto_service/docs/README_CRYPTO_ML.md`)
+Démarrer les trois applications : Django `python manage.py runserver 127.0.0.1:8001`, Laravel `php artisan serve` (+ `queue:work`), React `npm run dev`.
+Dans `.env` : `CRYPTO_SERVICE_URL=http://127.0.0.1:8001` et `CRYPTO_SERVICE_TOKEN=` (même valeur que dans `crypto_service/.env`, générée par `python manage.py init_env`).
+Puis : `php artisan migrate` (ajoute `users.phone`, `flock_daily_metrics`, `ml_predictions`) et `php artisan crypto:encrypt-existing` (chiffre les anciennes valeurs en clair, Django doit tourner).
+* **Chiffrés dans MySQL** : `users.phone`, `expenses.description`, `revenues.description`. Écriture refusée (503) si Django est indisponible ; lecture dégradée (champs `null` + `warning`).
+* **ML** : `POST /ml/mortality/predict {flock_id}` · `GET /ml/predictions` (+ `/{id}`) · `GET /ml/model/status` · `GET /ml/summary` · relevés `apiResource /daily-metrics`.
+* `PUT /auth/me {name?, phone?}` modifie son profil ; `GET /members` affiche les téléphones aux administrateurs seulement.

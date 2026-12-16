@@ -5,6 +5,7 @@ use App\Http\Middleware\ResolveFarm;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use App\Exceptions\ServiceUnavailableException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -18,5 +19,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/*') || $request->expectsJson());
         $exceptions->render(fn (NotFoundHttpException $e, $request) => $request->is('api/*')
             ? response()->json(['message' => 'Ressource introuvable.'], 404) : null);
+        $exceptions->render(fn (ServiceUnavailableException $e, $request) => response()->json(['message' => $e->getMessage(), 'reason' => $e->reason], 503));
     })
     ->create();

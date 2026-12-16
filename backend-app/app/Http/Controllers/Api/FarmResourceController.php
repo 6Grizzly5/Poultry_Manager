@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Flock;
 use App\Models\Input;
+use App\Services\CryptoService;
 use App\Services\DashboardService;
 use App\Support\Roles;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,6 +24,8 @@ abstract class FarmResourceController extends Controller
     protected ?string $via = null;          // null = exploitation_id direct ; 'flock' ou 'input' = via le parent
     protected array $with = [], $search = [], $filters = [];
     protected string $storeRole = 'manager', $editRole = 'manager';
+    protected array $encrypted = [];          // champs stockés chiffrés dans MySQL (via Django) ; jamais filtrables en SQL
+    protected bool $degraded = false;
 
     abstract protected function rules(Request $r, int $farm, ?Model $m): array;
 
@@ -44,6 +47,22 @@ abstract class FarmResourceController extends Controller
 
     protected function prepare(array $d, Request $r, int $farm): array { return $this->via ? $d : $d + ['exploitation_id' => $farm]; }
     protected function create(array $d, Request $r, int $farm): Model { return $this->model::create($d); }
+    /** Chiffre avant écriture. Si Django est indisponible : exception → 503, RIEN n'est enregistré en clair. */
+    protected function seal(array $d): array
+    {
+        foreach ($this->encrypted as $f) {
+            if (isset($d[$f]) && $d[$f] !== '') $d[$f] = app(CryptoService::class)->encrypt((string) $d[$f]);
+        }
+        return $d;
+    }
+
+    /** Valeurs claires pour la RÉPONSE seulement (jamais ré-enregistrées). */
+    protected function open(iterable $models): void
+    {
+        if ($this->encrypted && ! app(CryptoService::class)->revealModels(collect($models)->values(), $this->encrypted)) $this->degraded = true;
+    }
+
+    protected function applyUpdate(Model $m, array $d): void { $m->update($d); }
     protected function beforeDelete(Model $m): void {}
     protected function destroyModel(Model $m): void { $m->delete(); }
 
@@ -71,18 +90,21 @@ abstract class FarmResourceController extends Controller
 
     public function index(Request $r): JsonResponse
     {
-        return response()->json($this->query($r)->latest('id')->paginate(min(max((int) $r->query('per_page', 15), 1), 100)));
+        $page = $this->query($r)->latest('id')->paginate(min(max((int) $r->query('per_page', 15), 1), 100));
+        $this->open($page->getCollection());
+        return response()->json($page->toArray() + ($this->degraded ? ['warning' => 'Certains champs protégés sont momentanément indisponibles.'] : []));
     }
 
-    public function show(Request $r, $id): JsonResponse { return response()->json(['data' => $this->find($r, $id)]); }
+    public function show(Request $r, $id): JsonResponse { $m = $this->find($r, $id); $this->open([$m]); return response()->json(['data' => $m] + ($this->degraded ? ['warning' => 'Certains champs protégés sont momentanément indisponibles.'] : [])); }
 
     public function store(Request $r): JsonResponse
     {
         $this->need($r, $this->storeRole);
         $farm = $this->farm($r);
-        $m = $this->create($this->prepare($r->validate($this->rules($r, $farm, null)), $r, $farm), $r, $farm);
+        $m = $this->create($this->seal($this->prepare($r->validate($this->rules($r, $farm, null)), $r, $farm)), $r, $farm);
         DashboardService::forget($farm);
-        return response()->json(['data' => $m->fresh($this->with)], 201);
+        $out = $m->fresh($this->with); $this->open([$out]);
+        return response()->json(['data' => $out], 201);
     }
 
     public function update(Request $r, $id): JsonResponse
@@ -91,9 +113,10 @@ abstract class FarmResourceController extends Controller
         $farm = $this->farm($r);
         $m = $this->find($r, $id);
         $rules = collect($this->rules($r, $farm, $m))->map(fn ($v) => is_array($v) ? ['sometimes', ...$v] : 'sometimes|'.$v)->all();
-        $m->update($r->validate($rules));
+        $this->applyUpdate($m, $this->seal($r->validate($rules)));
         DashboardService::forget($farm);
-        return response()->json(['data' => $m->fresh($this->with)]);
+        $out = $m->fresh($this->with); $this->open([$out]);
+        return response()->json(['data' => $out]);
     }
 
     public function destroy(Request $r, $id): JsonResponse|\Illuminate\Http\Response

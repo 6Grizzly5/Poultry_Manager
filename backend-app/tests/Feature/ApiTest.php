@@ -5,12 +5,18 @@ use App\Jobs\BuildMonthlyReport;
 use App\Models\{Alert, Input, Revenue};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Tests\Concerns\MakesFarms;
+use Tests\Concerns\{FakesDjango, MakesFarms};
 use Tests\TestCase;
 
 class ApiTest extends TestCase
 {
-    use RefreshDatabase, MakesFarms;
+    use RefreshDatabase, MakesFarms, FakesDjango;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->fakeDjango();   // les dépenses/recettes passent par le chiffrement : Django est simulé dans ces tests
+    }
 
     public function test_health_is_public_and_private_routes_return_json_401(): void
     {
@@ -136,5 +142,50 @@ class ApiTest extends TestCase
         $this->as($admin, $farm)->deleteJson("/api/members/{$admin->id}")->assertStatus(422);
         $this->as($admin, $farm)->postJson('/api/members', ['email' => 'new@test.mg', 'role' => 'agent', 'name' => 'Nouveau', 'password' => 'password-123'])->assertCreated();
         $this->as($admin, $farm)->getJson('/api/members')->assertJsonCount(2, 'data');
+    }
+
+    public function test_every_list_endpoint_responds(): void
+    {
+        [$farm, $admin] = $this->farmWithUser('admin');
+        $flock = $this->makeFlock($farm);
+        $today = now()->toDateString();
+        $this->as($admin, $farm)->postJson('/api/mortalities', ['flock_id' => $flock->id, 'recorded_at' => $today, 'quantity' => 1])->assertCreated();
+        $this->as($admin, $farm)->postJson('/api/weights', ['flock_id' => $flock->id, 'recorded_at' => $today, 'sample_count' => 5, 'total_weight_kg' => 7])->assertCreated();
+        $this->as($admin, $farm)->postJson('/api/productions', ['flock_id' => $flock->id, 'recorded_at' => $today, 'product_type' => 'eggs', 'quantity' => 10, 'unit' => 'oeufs'])->assertCreated();
+        foreach (['farms', 'production-units', 'production-cycles', 'flocks', 'weights', 'mortalities', 'productions', 'activities', 'products', 'stocks', 'stock-movements',
+                  'expenses', 'revenues', 'finance/summary', 'alerts', 'members', 'notifications', 'dashboard'] as $path) {
+            $this->as($admin, $farm)->getJson("/api/$path")->assertOk();
+        }
+        $this->as($admin, $farm)->getJson('/api/mortalities')->assertJsonPath('data.0.flock.code', $flock->code);
+    }
+
+    public function test_records_can_be_edited_and_keep_counts_consistent(): void
+    {
+        [$farm, $manager] = $this->farmWithUser('manager');
+        $flock = $this->makeFlock($farm, 30);
+        $today = now()->toDateString();
+        $mid = $this->as($manager, $farm)->postJson('/api/mortalities', ['flock_id' => $flock->id, 'recorded_at' => $today, 'quantity' => 4])->json('data.id');
+        $this->as($manager, $farm)->putJson("/api/mortalities/$mid", ['quantity' => 10])->assertOk();
+        $this->assertSame(20, $flock->fresh()->current_count);                                   // 30 - 10
+        $this->as($manager, $farm)->putJson("/api/mortalities/$mid", ['quantity' => 2])->assertOk();
+        $this->assertSame(28, $flock->fresh()->current_count);                                   // effectif restitué
+        $this->as($manager, $farm)->putJson("/api/mortalities/$mid", ['quantity' => 500])->assertStatus(422);
+        $this->assertSame(28, $flock->fresh()->current_count);
+        $wid = $this->as($manager, $farm)->postJson('/api/weights', ['flock_id' => $flock->id, 'recorded_at' => $today, 'sample_count' => 10, 'total_weight_kg' => 12])->json('data.id');
+        $this->as($manager, $farm)->putJson("/api/weights/$wid", ['total_weight_kg' => 15])->assertOk()->assertJsonPath('data.average_weight_kg', 1.5);
+        $this->as($manager, $farm)->putJson("/api/flocks/{$flock->id}", ['name' => 'Renommé', 'status' => 'suspended'])->assertOk()->assertJsonPath('data.name', 'Renommé');
+        $eid = $this->as($manager, $farm)->postJson('/api/expenses', ['category' => 'a', 'description' => 'b', 'amount' => 10, 'spent_at' => $today])->json('data.id');
+        $this->as($manager, $farm)->putJson("/api/expenses/$eid", ['amount' => 99])->assertOk()->assertJsonPath('data.amount', 99);
+    }
+
+    public function test_agent_cannot_edit_and_other_farm_cannot_edit(): void
+    {
+        [$farm, $manager] = $this->farmWithUser('manager');
+        $agent = \App\Models\User::factory()->create(); $farm->users()->attach($agent->id, ['role' => 'agent']);
+        [$farmB, $userB] = $this->farmWithUser('admin', 'B');
+        $flock = $this->makeFlock($farm, 30);
+        $id = $this->as($agent, $farm)->postJson('/api/mortalities', ['flock_id' => $flock->id, 'recorded_at' => now()->toDateString(), 'quantity' => 1])->assertCreated()->json('data.id');
+        $this->as($agent, $farm)->putJson("/api/mortalities/$id", ['quantity' => 2])->assertForbidden();
+        $this->as($userB, $farmB)->putJson("/api/mortalities/$id", ['quantity' => 2])->assertNotFound();
     }
 }

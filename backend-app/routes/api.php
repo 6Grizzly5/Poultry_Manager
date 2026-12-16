@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{ActivityController, AlertController, AuthController, CampaignController, DashboardController, ExpenseController, FarmController, FinanceController, FlockController, HealthController, MemberController, MortalityController, NotificationController, ProductController, ProductionController, ProductionUnitController, ReportController, RevenueController, StockMovementController, WeightController};
+use App\Http\Controllers\Api\{ActivityController, AlertController, AuthController, CampaignController, DashboardController, ExpenseController, FarmController, FinanceController, FlockController, HealthController, DailyMetricController, MemberController, MlController, MortalityController, NotificationController, ProductController, ProductionController, ProductionUnitController, ReportController, RevenueController, StockMovementController, WeightController};
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -23,6 +23,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::put('/auth/me', [AuthController::class, 'update']);
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/read', [NotificationController::class, 'readAll']);
 
@@ -36,10 +37,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('production-units', ProductionUnitController::class);
         Route::apiResource('production-cycles', CampaignController::class);
         Route::apiResource('flocks', FlockController::class);
-        Route::apiResource('weights', WeightController::class)->only(['index', 'show', 'store', 'destroy']);
-        Route::apiResource('mortalities', MortalityController::class)->only(['index', 'show', 'store', 'destroy']);
+        Route::apiResource('weights', WeightController::class);
+        Route::apiResource('mortalities', MortalityController::class);
         Route::apiResource('productions', ProductionController::class);
         Route::apiResource('activities', ActivityController::class);
+        Route::apiResource('daily-metrics', DailyMetricController::class);
 
         Route::apiResource('products', ProductController::class);
         Route::get('/stocks', [ProductController::class, 'index']);
@@ -48,6 +50,13 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('expenses', ExpenseController::class);
         Route::apiResource('revenues', RevenueController::class);
         Route::get('/finance/summary', [FinanceController::class, 'summary']);
+
+        // Analyse intelligente (ML)
+        Route::post('/ml/mortality/predict', [MlController::class, 'predict']);
+        Route::get('/ml/predictions', [MlController::class, 'index']);
+        Route::get('/ml/predictions/{id}', [MlController::class, 'show']);
+        Route::get('/ml/model/status', [MlController::class, 'status']);
+        Route::get('/ml/summary', [MlController::class, 'summary']);
 
         Route::get('/alerts', [AlertController::class, 'index']);
         Route::post('/alerts/{id}/resolve', [AlertController::class, 'resolve']);

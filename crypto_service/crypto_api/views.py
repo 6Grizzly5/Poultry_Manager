@@ -1,51 +1,60 @@
-import json, os, secrets
-from cryptography.fernet import Fernet, InvalidToken
+"""Endpoints Crypto. Règles : jamais de clé dans une réponse, jamais de donnée en clair dans les logs."""
+import logging
+
+from crypto_service.security import error, internal_endpoint, read_json
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+
+from . import serializers as sz
+from .services import encryption_service as enc
+
+log = logging.getLogger("poultry")
 
 
-def _authorized(request):
-    expected = os.getenv('CRYPTO_SERVICE_TOKEN', '')
-    supplied = request.headers.get('X-Service-Token', '')
-    return bool(expected) and secrets.compare_digest(supplied, expected)
+def _fail(exc: Exception):
+    if isinstance(exc, sz.ValidationFailed):
+        return error(422, "validation_error", str(exc), {"field": exc.field})
+    if isinstance(exc, enc.KeyNotConfigured):
+        log.error("Clé Fernet non configurée ou invalide")
+        return error(503, "key_not_configured", "Le service de chiffrement n'est pas configuré.")
+    if isinstance(exc, enc.InvalidCiphertext):
+        return error(400, "invalid_ciphertext", str(exc))
+    raise exc
 
 
-def _fernet():
-    key = os.getenv('FERNET_KEY', '')
-    if not key:
-        raise RuntimeError('FERNET_KEY non configurée')
-    return Fernet(key.encode())
-
-
-def health(request):
-    return JsonResponse({'service': 'PoultryManager Crypto Service', 'status': 'ok'})
-
-
-@csrf_exempt
-def encrypt_text(request):
-    if request.method != 'POST': return JsonResponse({'error': 'Méthode non autorisée'}, status=405)
-    if not _authorized(request): return JsonResponse({'error': 'Non autorisé'}, status=401)
+@internal_endpoint("POST")
+def encrypt_view(request):
     try:
-        payload = json.loads(request.body or '{}')
-        plaintext = payload.get('text')
-        if not isinstance(plaintext, str) or not plaintext: return JsonResponse({'error': 'text requis'}, status=422)
-        token = _fernet().encrypt(plaintext.encode()).decode()
-        return JsonResponse({'ciphertext': token, 'algorithm': 'Fernet'})
-    except (ValueError, RuntimeError) as exc:
-        return JsonResponse({'error': str(exc)}, status=400)
+        value = sz.encrypt_payload(read_json(request))
+        token = enc.encrypt(value)
+    except (sz.ValidationFailed, enc.EncryptionError) as exc:
+        return _fail(exc)
+    log.info("encrypt ok (%d caractères)", len(value))  # longueur seulement, jamais le contenu
+    return JsonResponse({"success": True, "encrypted_value": token})
 
 
-@csrf_exempt
-def decrypt_text(request):
-    if request.method != 'POST': return JsonResponse({'error': 'Méthode non autorisée'}, status=405)
-    if not _authorized(request): return JsonResponse({'error': 'Non autorisé'}, status=401)
+@internal_endpoint("POST")
+def decrypt_view(request):
     try:
-        payload = json.loads(request.body or '{}')
-        ciphertext = payload.get('ciphertext')
-        if not isinstance(ciphertext, str) or not ciphertext: return JsonResponse({'error': 'ciphertext requis'}, status=422)
-        plaintext = _fernet().decrypt(ciphertext.encode()).decode()
-        return JsonResponse({'text': plaintext})
-    except InvalidToken:
-        return JsonResponse({'error': 'Donnée chiffrée invalide'}, status=400)
-    except (ValueError, RuntimeError) as exc:
-        return JsonResponse({'error': str(exc)}, status=400)
+        token = sz.decrypt_payload(read_json(request))
+        value = enc.decrypt(token)
+    except (sz.ValidationFailed, enc.EncryptionError) as exc:
+        return _fail(exc)
+    return JsonResponse({"success": True, "decrypted_value": value})
+
+
+@internal_endpoint("POST")
+def decrypt_batch_view(request):
+    """Déchiffre une page de résultats en un seul appel. Un élément illisible devient null (il ne fait pas échouer les autres)."""
+    try:
+        items = sz.decrypt_batch_payload(read_json(request))
+        enc._fernet()  # échoue tout de suite si la clé est absente
+    except (sz.ValidationFailed, enc.EncryptionError) as exc:
+        return _fail(exc)
+    values, failed = [], []
+    for i, token in enumerate(items):
+        try:
+            values.append(enc.decrypt(token))
+        except enc.InvalidCiphertext:
+            values.append(None)
+            failed.append(i)
+    return JsonResponse({"success": True, "decrypted_values": values, "failed_indexes": failed})
