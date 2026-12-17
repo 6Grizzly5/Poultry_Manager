@@ -4,6 +4,7 @@ import { ArrowRight, Bell, Check, Egg, Feather, LogOut, Menu, Pencil, Plus, Sear
 import { api, can, session } from "./api";
 import { LEVEL, ar, drawer, lookups, mlHistory, pages, toPayload, top } from "./pages";
 import Login from "./Login";
+import Logo from "./Logo";
 
 const topShort = { "Lots d’élevage": "Lots", "Stocks & aliments": "Stocks" };
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -35,9 +36,9 @@ function Chart({ series }) {
   const pts = series.map((v, i) => [(i / (series.length - 1)) * w, h - ((v - lo) / span) * (h - 14) - 7]);
   const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
   return <svg viewBox={`0 -8 ${w} ${h + 16}`} className="chart" role="img" aria-label={`Œufs sur ${series.length} jours`}>
-    <path d={`${d} L${w} ${h} L0 ${h} Z`} fill="#A9B88F" opacity=".35" />
-    <path className="line" pathLength="1" d={d} fill="none" stroke="#1F3D2B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-    <circle className="end" cx={pts.at(-1)[0]} cy={pts.at(-1)[1]} r="5" fill="#1F3D2B" /></svg>;
+    <path d={`${d} L${w} ${h} L0 ${h} Z`} fill="#E0A83A" opacity=".35" />
+    <path className="line" pathLength="1" d={d} fill="none" stroke="#3E2A1A" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    <circle className="end" cx={pts.at(-1)[0]} cy={pts.at(-1)[1]} r="5" fill="#3E2A1A" /></svg>;
 }
 
 const Notice = ({ children, retry }) => <div className="notice" role="alert">{children}{retry && <button className="link-btn" onClick={retry}>Réessayer</button>}</div>;
@@ -248,7 +249,7 @@ export default function App() {
 
   return <div className={`shell ${home ? "is-home" : "is-page"}`}>
     <header className="nav">
-      <button className="brand" onClick={() => go("Accueil")}><Feather size={19} /> PoultryManager</button>
+      <button className="brand" onClick={() => go("Accueil")}><Logo size={32} /> PoultryManager</button>
       <nav className="nav-links">{top.map(t => <button key={t} className={active === t ? "on" : ""} onClick={() => go(t)}>{topShort[t] || t}</button>)}</nav>
       <div className="nav-right"><button className="burger" onClick={() => setOpen(true)} aria-label="Ouvrir le menu"><Menu size={22} /></button></div>
     </header>

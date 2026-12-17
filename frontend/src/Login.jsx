@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Feather } from "lucide-react";
+import Logo from "./Logo";
 import { api, session } from "./api";
 
 export default function Login({ onDone }) {
@@ -20,7 +20,7 @@ export default function Login({ onDone }) {
   };
   return <div className="auth">
     <form className="auth-card" onSubmit={submit}>
-      <div className="brand"><Feather size={19} /> PoultryManager</div>
+      <div className="brand"><Logo size={36} /> PoultryManager</div>
       <h1>{mode === "login" ? "Content de vous revoir." : "Créez votre exploitation."}</h1>
       <p>{mode === "login" ? "Connectez-vous pour retrouver vos lots." : "Un compte, une ferme, et vous en êtes l’administrateur."}</p>
       {mode === "register" && <label>Votre nom<input required value={v.name || ""} onChange={set("name")} autoComplete="name" /></label>}
